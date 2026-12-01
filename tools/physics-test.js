@@ -3,6 +3,7 @@ import { World } from '../src/world/World.js';
 import { Vehicle } from '../src/physics/Vehicle.js';
 import { Vec3 } from '../src/physics/math.js';
 import { PRESETS } from '../src/vehicles/presets.js';
+import { BotDriver, BOT_SKILLS } from '../src/game/BotDriver.js';
 
 import { SURFACES } from '../src/world/Surfaces.js';
 // Infinite flat asphalt isolates vehicle behaviour from the terrain.
@@ -46,24 +47,18 @@ for (const cfg of PRESETS.filter((p) => !process.argv[2] || p.name === process.a
   run(6, { throttle: 0.6, brake: 0, steer: 0 });
   run(4, { throttle: 0.35, steer: 0.5 }, 1, 'corner');
   console.log(`  latG=${car.telemetry.gLat.toFixed(2)} yaw=${car.telemetry.yawRate.toFixed(2)} slip=${(car.telemetry.slipAngle * 57.3).toFixed(1)}deg pos=(${car.body.position.x.toFixed(0)},${car.body.position.z.toFixed(0)})`);
-  // stability smoke test on the real world: full-throttle laps of the jump lanes & strips
-  const car2 = new Vehicle(cfg, realWorld);
-  for (const [x, z, yaw] of [[-150, -150, 0], [-265, -160, 0], [123, -130, 0], [-205, -140, 0]]) {
-    car2.reset(new Vec3(x, realWorld.heightAt(x, z) + cfg.body.cgHeight + 0.1, z), yaw);
-    let maxY = 0, airborne = 0;
-    const fwd = new Vec3();
-    for (let i = 0; i < 12 / DT; i++) {
-      // lane keeping (like a driver would): hold x = start lane, heading +z.
-      // Right is -X, so being at x < lane means we're right of it -> steer left (negative).
-      car2.body.localDir(new Vec3(0, 0, 1), fwd);
-      const steer = Math.max(-0.5, Math.min(0.5, 0.08 * (car2.body.position.x - x) + 1.5 * fwd.x));
-      car2.setInput({ throttle: 1, brake: 0, steer });
-      car2.step(DT);
-      if (!Number.isFinite(car2.body.position.y)) { console.log('  NaN on real world!'); process.exit(1); }
-      maxY = Math.max(maxY, car2.body.position.y);
-      if (car2.wheels.every((w) => !w.contact)) airborne += DT;
-    }
-    const up = car2.body.localDir(new Vec3(0, 1, 0), new Vec3()).y;
-    console.log(`  run from (${x},${z}): v=${kmh(car2.speed)} maxY=${maxY.toFixed(1)} air=${airborne.toFixed(2)}s upright=${up.toFixed(2)}`);
+  // stability smoke test on the real circuit: a fast bot (Alien skill) lapping Candy Cane Lane for 60 s, kerbs, crests
+  // and all; it must stay upright, finite and never need resetting
+  const car2 = new Vehicle(structuredClone(cfg), realWorld), bot = new BotDriver(realWorld, car2, BOT_SKILLS[BOT_SKILLS.length - 1], { learn: false });
+  bot.placeAt(realWorld.track.length - 40);
+  let maxY = -Infinity, airborne = 0, minUp = 1;
+  for (let i = 0; i < 60 / DT; i++) {
+    bot.drive(DT, []); car2.step(DT);
+    if (!Number.isFinite(car2.body.position.y)) { console.log('  NaN on the circuit!'); process.exit(1); }
+    maxY = Math.max(maxY, car2.body.position.y);
+    if (car2.wheels.every((w) => !w.contact)) airborne += DT;
+    minUp = Math.min(minUp, car2.body.localDir(new Vec3(0, 1, 0), new Vec3()).y);
   }
+  console.log(`  60 s on ${realWorld.map.name}: v=${kmh(car2.speed)} maxY=${maxY.toFixed(1)} air=${airborne.toFixed(2)}s lowest upright=${minUp.toFixed(2)} resets=${bot.resets || 0}`);
+  if ((bot.resets || 0) > 0 || minUp < 0.5) { console.log('  FAIL: the bot needed resetting or nearly rolled'); process.exit(1); }
 }

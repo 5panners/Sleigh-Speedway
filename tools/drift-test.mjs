@@ -1,12 +1,12 @@
 // Can the car be drifted? Flat asphalt: build speed, then flick in with steering + a handbrake tap (or brake) and try to hold a
 // 20 degree slip angle with throttle + counter-steer. Reports how much of 4 s it stayed in a drift, and what it needed.
-//   node tools/drift-test.mjs "KZ Shifter Kart" [json overrides, e.g. '{"tires":{"rear":{"peakFrictionY":1.3}}}']
+//   node tools/drift-test.mjs "Elf Kart" [json overrides, e.g. '{"tires":{"rear":{"peakFrictionY":1.3}}}']
 import { Vehicle } from '../src/physics/Vehicle.js';
 import { Vec3 } from '../src/physics/math.js';
 import { PRESETS, deepMerge } from '../src/vehicles/presets.js';
 import { SURFACES } from '../src/world/Surfaces.js';
 const world = { sample(x, z, out) { out.height = 0; out.normal.set(0, 1, 0); out.surface = SURFACES[0]; return out; }, heightAt: () => 0 };
-const DT = 1 / 600, name = process.argv[2] || 'KZ Shifter Kart', over = process.argv[3] ? JSON.parse(process.argv[3]) : null;
+const DT = 1 / 600, name = process.argv[2] || 'Elf Kart', over = process.argv[3] ? JSON.parse(process.argv[3]) : null;
 const base = PRESETS.find((p) => p.name === name);
 const cfg = over ? deepMerge(base, over) : structuredClone(base);
 const entries = { 'handbrake tap': { hb: 0.35 }, 'brake + steer': { brk: 0.35 }, 'power-over (no tap)': {} };

@@ -5,7 +5,7 @@ import { MAPS } from '../src/world/maps/index.js';
 import { Vehicle } from '../src/physics/Vehicle.js';
 import { PRESETS } from '../src/vehicles/presets.js';
 import { BotDriver, BOT_SKILLS } from '../src/game/BotDriver.js';
-const mapId = process.argv[2] || 'brands', world = new World(MAPS[mapId]), DT = 1 / 600;
+const mapId = process.argv[2] || 'candy', world = new World(MAPS[mapId]), DT = 1 / 600;
 for (const p of PRESETS) {
   const car = new Vehicle(structuredClone(p), world), bot = new BotDriver(world, car, BOT_SKILLS[2], { mapId });
   bot.placeAt(world.track.length - 40);

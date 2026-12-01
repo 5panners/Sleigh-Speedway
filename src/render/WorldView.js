@@ -1,15 +1,9 @@
 import * as THREE from 'three';
 import { SURFACES, SURF } from '../world/Surfaces.js';
-import { STRIPS, START_PAD, SKIDPAD, JUMP_PARK } from '../world/maps/test.js';
 import { gridSlots } from '../game/RaceStart.js';
 import { fbm } from '../world/noise.js';
 import { smoothstep } from '../physics/math.js';
-import { buildBrandsScenery } from './scenery/brandsHatch.js';
-import { buildKartScenery } from './scenery/kart.js';
-import { buildCityScenery } from './scenery/city.js';
-import { buildAmalfiScenery } from './scenery/amalfi.js';
-import { buildSpaScenery } from './scenery/spa.js';
-import { buildSandownScenery } from './scenery/sandown.js';
+import { buildCandyScenery } from './scenery/candy.js';
 import { skyMaterial, enhanceTerrain } from './Nature.js';
 import { batchStatic, tileInstanced } from './batch.js';
 
@@ -50,16 +44,9 @@ export class WorldView {
     this._terrain();
     this._track();
     const scenery = world.map.scenery;
-    if (scenery === 'test') this._zones();
     this._props();
     this._walls();
-    if (scenery === 'test') this._scenery();
-    else if (scenery === 'brands') buildBrandsScenery(this);
-    else if (scenery === 'spa') buildSpaScenery(this);
-    else if (scenery === 'kart') buildKartScenery(this);
-    else if (scenery === 'city') buildCityScenery(this);
-    else if (scenery === 'amalfi') buildAmalfiScenery(this);
-    else if (scenery === 'sandown') buildSandownScenery(this);
+    if (scenery === 'candy') buildCandyScenery(this);
     // static batching: the scenery's many small static meshes merged by look within 150 m cells (far fewer draw calls)
     this.batchStats = batchStatic(this.scene, { keep: new Set(this.startLamps || []), cell: 150 });
     // and big instanced sets (trees, shrubs...) cut into map tiles, so off-screen ones and those outside the shadow area are skipped
@@ -73,7 +60,7 @@ export class WorldView {
     if (!walls.length) return;
     const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, 0.5, 0);
     const N = walls.length;
-    const solid = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ map: this.detail }), N);
+    const solid = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ map: this.detail }), N * 2);   // snow banks take two (a body and a rounded cap)
     const rails = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xd4d9de, metalness: 0.7, roughness: 0.35 }), N * 2);
     const posts = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0x6d737a }), N);
     const marks = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xff7a1a }), N);
@@ -81,7 +68,7 @@ export class WorldView {
     const fence = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ map: fenceTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, alphaTest: 0.05 }), N);
     const fposts = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0x80878e }), N);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    const red = new THREE.Color(0xc62828), white = new THREE.Color(0xeeeeee), grey = new THREE.Color(0xa8a8a8), black = new THREE.Color(0x1d1f22);
+    const red = new THREE.Color(0xc62828), white = new THREE.Color(0xeeeeee), grey = new THREE.Color(0xa8a8a8), black = new THREE.Color(0x1d1f22), snow = new THREE.Color(0xf4f8fc);
     let run = 0, ns = 0, nr = 0, np = 0, nm = 0, nf = 0, nfp = 0;
     const put = (mesh, idx, y, sx, sy, sz, w, off = 0) => {
       pos.set((w.ax + w.bx) / 2 + (w.dz / w.len) * off, y, (w.az + w.bz) / 2 - (w.dx / w.len) * off);
@@ -96,6 +83,11 @@ export class WorldView {
         put(posts, np++, w.base - 0.2, 0.1, 0.95, 0.12, w);
       } else {
         const sink = 0.4;
+        if (w.style === 'snowbank') {                                     // a low white bank: a wide body and a narrower cap, so it reads as a mound
+          put(solid, ns, w.base - sink, w.t * 1.25, w.height * 0.7 + sink, w.len + 0.3, w); solid.setColorAt(ns++, snow);
+          put(solid, ns, w.base, w.t * 0.75, w.height, w.len + 0.3, w); solid.setColorAt(ns++, snow);
+          continue;
+        }
         put(solid, ns, w.base - sink, w.t, w.height + sink, w.len + 0.04, w);
         solid.setColorAt(ns++, w.style === 'street' ? (Math.floor(run / 4) % 2 ? red : white) : w.style === 'tyrewall' ? black : grey);
         if (w.style === 'tyrewall' && Math.floor(run / 14) !== Math.floor((run - w.len) / 14)) put(marks, nm++, w.base, w.t + 0.04, w.height + 0.02, 0.35, w);
@@ -115,7 +107,7 @@ export class WorldView {
   _sky() {
     const geo = new THREE.SphereGeometry(4000, 32, 16);
     const sky = this.world.map.sky || {};
-    const mat = skyMaterial(sky.top ?? 0x3a7bd5, sky.bottom ?? 0xdfe9f3);
+    const mat = skyMaterial(sky.top ?? 0x3a7bd5, sky.bottom ?? 0xdfe9f3, { dir: this.world.map.auroraDir ?? 0 });
     this.sky = new THREE.Mesh(geo, mat);
     this.scene.add(this.sky);
   }
@@ -334,54 +326,6 @@ export class WorldView {
     }
   }
 
-  _zones() {
-    const flat = (x0, x1, z0, z1, color, y = 0.025, map = this.detail, rep = 0.25) => {
-      const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
-      const uvs = g.attributes.uv; for (let i = 0; i < uvs.count; i++) uvs.setXY(i, uvs.getX(i) * (x1 - x0) * rep, uvs.getY(i) * (z1 - z0) * rep);
-      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color, map, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
-      m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); m.receiveShadow = true;
-      this.scene.add(m); return m;
-    };
-    const rgb = (s) => new THREE.Color().setRGB(...SURFACES[s].color, THREE.SRGBColorSpace);
-    // start pad with skidpad circle
-    const P = START_PAD;
-    const pad = document.createElement('canvas'); pad.width = 1024; pad.height = Math.round(1024 * (P.z1 - P.z0) / (P.x1 - P.x0));
-    const ctx = pad.getContext('2d');
-    ctx.fillStyle = '#5a5a5e'; ctx.fillRect(0, 0, pad.width, pad.height);
-    for (let i = 0; i < 40000; i++) { ctx.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},0.06)`; ctx.fillRect(Math.random() * pad.width, Math.random() * pad.height, 2, 2); }
-    const sx = pad.width / (P.x1 - P.x0);
-    // plane is rotated -90° about X: canvas column -> world X, canvas row 0 -> world z0
-    const C = (x, z) => [(x - P.x0) * sx, (z - P.z0) * sx];
-    const [cx, cy] = C(SKIDPAD.x, SKIDPAD.z);
-    ctx.strokeStyle = '#f5f5f5'; ctx.lineWidth = 3; ctx.setLineDash([12, 10]);
-    for (const r of [SKIDPAD.r - 4, SKIDPAD.r, SKIDPAD.r + 4]) { ctx.beginPath(); ctx.arc(cx, cy, r * sx, 0, Math.PI * 2); ctx.stroke(); }
-    // start box at the spawn point
-    ctx.setLineDash([]); ctx.strokeStyle = '#ffd54f'; ctx.lineWidth = 4;
-    const [bx, by] = C(-63, -2.5); ctx.strokeRect(bx, by, 6 * sx, 5 * sx);
-    // 0-100 / braking distance marks every 25 m along +X from the start box
-    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 18px system-ui';
-    for (let d = 25; d <= 150; d += 25) { const [mx, my] = C(-60 + d, -8); ctx.fillRect(mx - 1, my, 3, 16 * sx / 2); ctx.fillText(`${d}m`, mx + 4, my + 14); }
-    // slalom cone spots
-    ctx.fillStyle = '#ff7043';
-    for (let i = 0; i < 8; i++) { const [px, py] = C(-70 + i * 16, 45); ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fill(); }
-    const tex = new THREE.CanvasTexture(pad); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-    flat(P.x0, P.x1, P.z0, P.z1, 0xffffff, 0.03, tex, 1 / (P.x1 - P.x0));
-    flat(P.x1 - 1, STRIPS[0].x0, -30, 30, rgb(0).multiplyScalar(1.6), 0.03);
-    // surface strips + labels
-    for (const st of STRIPS) {
-      flat(st.x0, st.x1, st.z0, st.z1, rgb(st.surface).multiplyScalar(1.15), 0.035);
-      const s = labelSprite(SURFACES[st.surface].name.toUpperCase(), { scale: 3.2 });
-      s.position.set((st.x0 + st.x1) / 2, 3.5, st.z0 - 2); this.scene.add(s);
-      const s2 = labelSprite(`μ ${SURFACES[st.surface].friction.toFixed(2)}`, { scale: 2, color: '#ffe082' });
-      s2.position.set((st.x0 + st.x1) / 2, 1.6, st.z0 - 2); this.scene.add(s2);
-    }
-    const J = JUMP_PARK;
-    const jl = labelSprite('JUMP PARK', { scale: 5 }); jl.position.set((J.x0 + J.x1) / 2, 7, J.z0 - 4); this.scene.add(jl);
-    const sk = labelSprite('SKIDPAD r=30m', { scale: 2.5 }); sk.position.set(SKIDPAD.x, 3, SKIDPAD.z); this.scene.add(sk);
-    // slalom cones (visual only)
-    const coneGeo = new THREE.ConeGeometry(0.25, 0.7, 12), coneMat = new THREE.MeshLambertMaterial({ color: 0xff6d00 });
-    for (let i = 0; i < 8; i++) { const c = new THREE.Mesh(coneGeo, coneMat); c.position.set(-70 + i * 16, 0.38, 45); c.castShadow = true; this.scene.add(c); }
-  }
 
   _props() {
     const w = this.world;
@@ -417,46 +361,4 @@ export class WorldView {
     }
   }
 
-  _scenery() {
-    const w = this.world;
-    // instanced trees on grass away from the action
-    const trunkGeo = new THREE.CylinderGeometry(0.25, 0.35, 3, 6); trunkGeo.translate(0, 1.5, 0);
-    const leafGeo = new THREE.ConeGeometry(2.2, 6, 7); leafGeo.translate(0, 5.5, 0);
-    const N = 1400;
-    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x5d4037 }), N);
-    const leaves = new THREE.InstancedMesh(leafGeo, new THREE.MeshLambertMaterial({ color: 0x2e7d32 }), N);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0);
-    let count = 0, tries = 0;
-    const half = w.size / 2 - 40;
-    while (count < N && tries < N * 20) {
-      tries++;
-      const x = (Math.random() * 2 - 1) * half, z = (Math.random() * 2 - 1) * half;
-      if (x > -420 && x < 330 && z > -190 && z < 190) continue; // infield test zones
-      const n = w.n, i = Math.round((x + w.half) / w.res), j = Math.round((z + w.half) / w.res);
-      if (w.trackDist[j * n + i] < w.maxHalfWidth + 30) continue;
-      if (w.surfaceAt(x, z) !== 5) continue;
-      if (fbm(x * 0.01, z * 0.01, 2) < -0.05) continue; // clumped forests
-      const s = 0.7 + Math.random() * 0.8;
-      p.set(x, w.heightAtGrid(x, z) - 0.2, z); q.setFromAxisAngle(up, Math.random() * 6.28); sc.set(s, s, s);
-      m4.compose(p, q, sc);
-      trunks.setMatrixAt(count, m4); leaves.setMatrixAt(count, m4);
-      count++;
-    }
-    trunks.count = leaves.count = count;
-    leaves.castShadow = true;
-    this.scene.add(trunks, leaves);
-    // tyre-wall style barriers around the start pad edge (visual reference)
-    const markerGeo = new THREE.BoxGeometry(0.3, 1.2, 0.3), markerMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    const T = w.track;
-    const markers = new THREE.InstancedMesh(markerGeo, markerMat, Math.ceil(T.length / 25) * 2);
-    let mi = 0;
-    for (let s = 0; s < T.length; s += 25) for (const side of [-1, 1]) {
-      const t = T[s], off = side * (t.w / 2 + 5);
-      const x = t.x + t.rx * off, z = t.z + t.rz * off;
-      m4.makeTranslation(x, w.heightAtGrid(x, z) + 0.6, z); markers.setMatrixAt(mi++, m4);
-    }
-    markers.count = mi;
-    this.scene.add(markers);
-  }
 }

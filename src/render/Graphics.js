@@ -43,6 +43,8 @@ export class Graphics {
     this.app = app;
     let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { /* ignore */ }
     this.s = { ...DEFAULTS, ...saved };
+    // a map can set the time of day it opens at (Candy Cane Lane: dusk, so the lights are on); you can still change it
+    if (Number.isFinite(app.world.map.hour)) this.s.hour = app.world.map.hour;
     this.sunDir = new THREE.Vector3(0.5, 0.8, 0.3);
     this._toSun = new THREE.Vector3(); this._light = new THREE.Vector3();        // scratch objects: update() runs every frame and must not allocate
     this._c1 = new THREE.Color(); this._c2 = new THREE.Color(); this._c3 = new THREE.Color(); this._white = new THREE.Color(1, 1, 1);
@@ -137,7 +139,11 @@ export class Graphics {
     const top = this._c2.copy(NIGHT_TOP).lerp(this.day.top, f);
     const bottom = this._c3.copy(NIGHT_BOTTOM).lerp(this.day.bottom, f).lerp(DUSK, 0.55 * dusk);
     const u = app.worldView?.sky?.material?.uniforms;
-    if (u) { u.top.value.copy(top); u.bottom.value.copy(bottom); }
+    if (u) {
+      u.top.value.copy(top); u.bottom.value.copy(bottom);
+      // the northern lights (on maps that ask for them) show as the sky darkens
+      if (u.aurora) { u.aurora.value = (app.world.map.aurora ?? 0) * smoothstep(0.3, 0.9, lighting.dark); u.time.value = performance.now() / 1000; }
+    }
     if (app.scene.fog) app.scene.fog.color.copy(bottom).multiplyScalar(0.92);
     app.renderer.toneMappingExposure = base.exposure;
     // the visible discs: placed far out along the light direction, following the camera

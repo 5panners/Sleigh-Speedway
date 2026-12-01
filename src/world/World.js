@@ -1,11 +1,10 @@
 import { Vec3, clamp, smoothstep, lerp } from '../physics/math.js';
 import { SURFACES, SURF } from './Surfaces.js';
 import { valueNoise, fbm } from './noise.js';
-import TEST_MAP from './maps/test.js';
+import CANDY from './maps/candy.js';
 
 // Back-compat re-exports (the test map's layout constants used to live here)
 export { fbm };
-export { STRIPS, START_PAD, SKIDPAD, JUMP_PARK, TRACK_WIDTH } from './maps/test.js';
 
 // derived geometry for an analytic prop (orientation, extents, bounding radius)
 function prepProp(p) {
@@ -46,10 +45,10 @@ function propHeight(p, u, w) {
 /**
  * Generic world: a closed circuit spline, a 1 m heightfield + surface grid, analytic
  * props (ramps), and wall slabs. Everything specific to a location comes from a map
- * definition (see src/world/maps/test.js for the full set of hooks).
+ * definition (see src/world/maps/candy.js; Vehicle Sim's test map documents every hook).
  */
 export class World {
-  constructor(map = TEST_MAP) {
+  constructor(map = CANDY) {
     this.map = map;
     this.size = map.size ?? 1400;   // metres, centred on origin
     this.res = 1.0;                 // metres per cell
@@ -79,14 +78,15 @@ export class World {
    * follows the terrain. side: which side faces traffic (+1 = left of a->b, -1 = right,
    * 0 = both); only used for rendering details.
    */
-  addWall(points, { height = 1.0, thickness = 0.6, style = 'concrete', fence = false } = {}) {
+  /** friction: how hard a car scraping along it is slowed (Coulomb, 0.35 for most walls; a snow bank is slippery) */
+  addWall(points, { height = 1.0, thickness = 0.6, style = 'concrete', fence = false, friction = 0.35 } = {}) {
     const list = [];
     for (let i = 0; i < points.length - 1; i++) {
       const [ax, az] = points[i], [bx, bz] = points[i + 1];
       const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
       if (len < 1e-3) continue;
       const base = Math.min(this.heightAt(ax, az, false), this.heightAt(bx, bz, false));
-      const w = { ax, az, bx, bz, dx, dz, len, base, top: base + height, height, t: thickness, style, fence, id: this.walls.length };
+      const w = { ax, az, bx, bz, dx, dz, len, base, top: base + height, height, t: thickness, style, fence, friction, id: this.walls.length };
       this.walls.push(w); list.push(w);
       // insert into the spatial grid
       const C = 10, pad = thickness + 0.5;

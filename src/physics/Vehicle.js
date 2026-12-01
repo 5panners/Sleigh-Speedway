@@ -541,7 +541,7 @@ export class Vehicle {
       if (ex * ex + ez * ez < lim * lim) walls.push(w);
     }
     if (!walls.length) return;
-    const n = this._wallN, WP = world.constructor.wallPenetration, mu = 0.35;
+    const n = this._wallN, WP = world.constructor.wallPenetration;
     let best = null;
     for (const lp of this.wallPoints) {
       body.localToWorld(lp, _p);
@@ -562,7 +562,7 @@ export class Vehicle {
         const vt = _v2.length();
         if (vt > 1e-4 && jn > 0) {
           _v2.scale(1 / vt);
-          const jt = Math.min(vt / body.invMassAlong(_p, _v2), mu * jn);
+          const jt = Math.min(vt / body.invMassAlong(_p, _v2), (w.friction ?? 0.35) * jn);
           _f.copy(_v2).scale(-jt); body.applyImpulse(_f, _p);
         }
         body.position.addScaled(N, Math.min(pen, 0.3) * 0.5);

@@ -52,12 +52,42 @@ export const natureUniforms = { uNoise: { value: null } };
 
 // ---------------------------------------------------------------- sky
 /** the sky: a gradient from the horizon colour to the zenith colour */
-export function skyMaterial(top, bottom) {
+/**
+ * The sky dome: a vertical gradient, plus (when `aurora` > 0) the northern lights: green curtains with a sharp lower
+ * edge, fading up into violet, made of fine vertical rays that drift and ripple. `aurora` is the strength (the map asks
+ * for it, Graphics scales it by how dark it is), `time` animates it; `dir` is the azimuth (radians, 0 = towards -x) the
+ * display is centred on.
+ */
+export function skyMaterial(top, bottom, { dir = 0 } = {}) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(top) }, bottom: { value: new THREE.Color(bottom) } },
+    uniforms: { top: { value: new THREE.Color(top) }, bottom: { value: new THREE.Color(bottom) }, aurora: { value: 0 }, time: { value: 0 }, dir: { value: dir } },
     vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);} ',
-    fragmentShader: 'uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float t = clamp(vP.y*1.6+0.08,0.0,1.0); gl_FragColor = vec4(mix(bottom, top, pow(t,0.7)),1.0);} ',
+    fragmentShader: `uniform vec3 top; uniform vec3 bottom; uniform float aurora; uniform float time; uniform float dir; varying vec3 vP;
+      // one curtain: its lower edge wanders across the sky; brightest just above the edge, fading upwards; streaked into rays
+      float curtain(float az, float el, float base, float wob, float seed, out float h) {
+        float edge = base + wob * sin(az * 1.7 + seed + time * 0.035) + 0.6 * wob * sin(az * 4.3 - seed * 1.3 - time * 0.06);
+        h = el - edge;
+        float shape = smoothstep(-0.012, 0.008, h) * exp(-max(h, 0.0) * 6.5);
+        float rays = 0.55 + 0.45 * sin(az * 70.0 + seed + 2.5 * sin(az * 9.0 + time * 0.25) + time * 0.35);
+        rays *= 0.65 + 0.35 * sin(az * 27.0 - seed - time * 0.18);
+        float fold = 0.6 + 0.4 * sin(az * 3.1 + seed * 2.0 + time * 0.05);           // brighter and dimmer folds along it
+        return shape * rays * fold;
+      }
+      void main(){
+        float t = clamp(vP.y*1.6+0.08,0.0,1.0);
+        vec3 col = mix(bottom, top, pow(t,0.7));
+        if (aurora > 0.001 && vP.y > 0.02) {
+          float az = atan(vP.z, -vP.x) - dir, el = vP.y;
+          float sector = smoothstep(-0.55, 0.45, cos(az));                           // most of the display on one side of the sky
+          float h1, h2;
+          float a1 = curtain(az, el, 0.16, 0.05, 0.0, h1), a2 = 0.7 * curtain(az, el, 0.27, 0.045, 3.7, h2);
+          vec3 green = vec3(0.25, 1.0, 0.55), violet = vec3(0.7, 0.3, 1.0);
+          vec3 c1 = mix(green, violet, smoothstep(0.03, 0.22, h1)), c2 = mix(green, violet, smoothstep(0.02, 0.2, h2));
+          col += (c1 * a1 + c2 * a2) * sector * aurora * smoothstep(0.02, 0.08, el) * 0.85;
+        }
+        gl_FragColor = vec4(col,1.0);
+      }`,
   });
 }
 

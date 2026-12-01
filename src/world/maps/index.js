@@ -1,11 +1,6 @@
-// Map registry. Add a map: create a definition module (see test.js for every hook) and list it here.
-import test from './test.js';
-import brands from './brandsHatch.js';
-import spa from './spa.js';
-import kart from './kart.js';
-import city from './city.js';
-import amalfi from './amalfi.js';
-import sandown from './sandown.js';
+// Map registry. Sleigh Speedway is Christmas-only: add a festive circuit by creating a definition module (candy.js shows
+// every hook it uses; Vehicle Sim's maps document the rest) and listing it here.
+import candy from './candy.js';
 
-export const MAPS = { [test.id]: test, [brands.id]: brands, [spa.id]: spa, [kart.id]: kart, [city.id]: city, [amalfi.id]: amalfi, [sandown.id]: sandown };
-export const DEFAULT_MAP = 'kart';   // Sleigh Speedway: the Apex Ring (to be re-themed as Candy Cane Lane)
+export const MAPS = { [candy.id]: candy };
+export const DEFAULT_MAP = 'candy';   // Candy Cane Lane

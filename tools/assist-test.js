@@ -1,6 +1,6 @@
 // Headless Family Assist check: a player who does nothing (or holds full steer) at each Helper Elf level, on a kart circuit.
 // Sparkle and Jingle must get round with no rescues and no spins; Sparkle (any lane) must stay on the asphalt.
-//   node tools/assist-test.js [mapId] [car name]
+//   node tools/assist-test.js [mapId] [car name]   (Candy Cane Lane and the Elf Kart by default)
 import { World } from '../src/world/World.js';
 import { MAPS } from '../src/world/maps/index.js';
 import { Vehicle } from '../src/physics/Vehicle.js';
@@ -11,7 +11,7 @@ import { Vec3 } from '../src/physics/math.js';
 
 const FWD = new Vec3(0, 0, 1), fv = new Vec3();
 
-const mapId = process.argv[2] || 'kart', carName = process.argv[3] || 'Elf Kart';
+const mapId = process.argv[2] || 'candy', carName = process.argv[3] || 'Elf Kart';
 const world = new World(MAPS[mapId]), DT = 1 / 600, T = world.track, M = T.length;
 const cfg = PRESETS.find((p) => p.name === carName);
 let fail = false;
