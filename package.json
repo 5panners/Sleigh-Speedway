@@ -1,0 +1,15 @@
+{
+  "name": "sleigh-speedway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sleigh Speedway: a magical family Christmas kart racer, built on a copy of the Vehicle Sim physics",
+  "scripts": {
+    "start": "node tools/serve.js 8090",
+    "test:physics": "node tools/physics-test.js",
+    "test:walls": "node tools/wall-test.js",
+    "test:assist": "node tools/assist-test.js",
+    "lap": "node tools/lap-sim.js",
+    "bump": "node tools/bump-build.mjs"
+  }
+}
