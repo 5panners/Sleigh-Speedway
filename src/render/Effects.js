@@ -43,6 +43,7 @@ export class Effects {
     // ---- sparks (additive, gravity, short-lived) for wall/hull scraping
     const K = this.K = 600;
     this.kPos = new Float32Array(K * 3); this.kVel = new Float32Array(K * 3); this.kLife = new Float32Array(K); this.kCol = new Float32Array(K * 4);
+    this.kRgb = new Float32Array(K * 3).fill(-1);                      // a spark's own colour (drift sparks); -1 = hot orange (a wall scrape)
     this.ki = 0;
     const kg = new THREE.BufferGeometry();
     kg.setAttribute('position', new THREE.BufferAttribute(this.kPos, 3));
@@ -56,9 +57,10 @@ export class Effects {
     scene.add(this.sparks);
   }
 
-  spark(c, n) {
+  spark(c, n, rgb = null) {
     for (let k = 0; k < n; k++) {
       const i = this.ki; this.ki = (this.ki + 1) % this.K;
+      if (rgb) this.kRgb.set(rgb, i * 3); else this.kRgb[i * 3] = -1;
       const sp = 2 + Math.random() * 6;
       this.kPos.set([c.x, c.y, c.z], i * 3);
       // spray off the wall and along the direction of travel
@@ -125,7 +127,13 @@ export class Effects {
     g.attributes.position.needsUpdate = g.attributes.color.needsUpdate = g.attributes.size.needsUpdate = true;
     // wall scrape sparks
     const wc = vehicle.wallContact;
-    if (wc && (wc.scrape > 2 || wc.impact > 2)) {
+    if (wc && wc.snow) {
+      // a snow bank: puffs of snow thrown up and off the bank, more the deeper and faster the car ploughs in
+      const v = vehicle.body.velocity, n = Math.min(6, Math.round(wc.depth * 25 + wc.scrape * 0.4 + wc.impact));
+      for (let k = 0; k < n; k++) this.emit(wc.x + (Math.random() - 0.5) * 0.6, wc.y + 0.1, wc.z + (Math.random() - 0.5) * 0.6,
+        wc.nx * (1 + Math.random() * 2) + v.x * 0.3 + (Math.random() - 0.5) * 2, 1.2 + Math.random() * 2.2, wc.nz * (1 + Math.random() * 2) + v.z * 0.3 + (Math.random() - 0.5) * 2,
+        [0.97, 0.98, 1], 0.5, 0.6 + Math.random() * 0.7, 1.4);
+    } else if (wc && (wc.scrape > 2 || wc.impact > 2)) {
       const v = vehicle.body.velocity;
       this.spark({ ...wc, vx: v.x, vz: v.z }, Math.min(30, Math.round(wc.scrape * 0.6 + wc.impact * 2)));
     }
@@ -135,11 +143,33 @@ export class Effects {
       KL[i] -= dt; const k = i * 3;
       KV[k + 1] -= 9.81 * dt;
       KP[k] += KV[k] * dt; KP[k + 1] += KV[k + 1] * dt; KP[k + 2] += KV[k + 2] * dt;
-      const a = Math.max(0, Math.min(1, KL[i] * 3));
-      KC.set([1, 0.55 + a * 0.35, 0.15 + a * 0.3, a], i * 4);
+      const a = Math.max(0, Math.min(1, KL[i] * 3)), R = this.kRgb;
+      if (R[i * 3] < 0) KC.set([1, 0.55 + a * 0.35, 0.15 + a * 0.3, a], i * 4);
+      else KC.set([R[i * 3] * (0.6 + 0.4 * a), R[i * 3 + 1] * (0.6 + 0.4 * a), R[i * 3 + 2] * (0.6 + 0.4 * a), a], i * 4);
     }
     this.sparks.geometry.attributes.position.needsUpdate = this.sparks.geometry.attributes.color.needsUpdate = true;
     if (this._skidDirty) { this.skidGeo.attributes.position.needsUpdate = this.skidGeo.attributes.color.needsUpdate = true; this._skidDirty = false; }
+  }
+
+  /**
+   * drift boost effects (src/game/DriftBoost.js): sparks from the rear tyres while drifting, blue once the first tier is
+   * charged, gold at the second (a few white flecks before that), and a glittering trail behind the kart while boosting
+   */
+  drift(dt, vehicle, db) {
+    if (!db) return;
+    const v = vehicle.body.velocity, BLUE = [0.35, 0.65, 1.6], GOLD = [1.6, 1.15, 0.3], WHITE = [1.2, 1.2, 1.3];
+    if (db.drifting) {
+      const rgb = db.tier >= 2 ? GOLD : db.tier >= 1 ? BLUE : WHITE, n = db.tier >= 1 ? 2 : Math.random() < 0.3 ? 1 : 0;
+      for (const w of vehicle.wheels) if (w.axle === 'rear' && w.contact) {
+        const p = w.contactPoint;
+        for (let k = 0; k < n; k++) this.spark({ x: p.x, y: p.y + 0.05, z: p.z, nx: -w.lat.x * db.dir * 0.4, nz: -w.lat.z * db.dir * 0.4, vx: -v.x * 0.25, vz: -v.z * 0.25 }, 1, rgb);
+      }
+    }
+    if (db.boosting) {
+      const rgb = db.boostTier >= 2 ? GOLD : BLUE, b = vehicle.body.position, q = vehicle.body.orientation;
+      const f = { x: 2 * (q.x * q.z + q.w * q.y), z: 1 - 2 * (q.x * q.x + q.y * q.y) };             // the kart's forward axis
+      for (let k = 0; k < 3; k++) this.spark({ x: b.x - f.x * 1.1 + (Math.random() - 0.5) * 0.5, y: b.y + 0.15, z: b.z - f.z * 1.1 + (Math.random() - 0.5) * 0.5, nx: 0, nz: 0, vx: -f.x * 6, vz: -f.z * 6 }, 1, rgb);
+    }
   }
 
   clearSkids() { this.sCol.fill(0); this.skidGeo.attributes.color.needsUpdate = true; this.last = [null, null, null, null]; }

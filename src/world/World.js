@@ -78,15 +78,19 @@ export class World {
    * follows the terrain. side: which side faces traffic (+1 = left of a->b, -1 = right,
    * 0 = both); only used for rendering details.
    */
-  /** friction: how hard a car scraping along it is slowed (Coulomb, 0.35 for most walls; a snow bank is slippery) */
-  addWall(points, { height = 1.0, thickness = 0.6, style = 'concrete', fence = false, friction = 0.35 } = {}) {
+  /**
+   * friction: how hard a car scraping along it is slowed (Coulomb, 0.35 for most walls; a snow bank is slippery).
+   * cushion: metres of each face that are soft (a snow bank): a car sinks into it and is pushed back out by a spring and
+   * damper; only what gets past the cushion meets the hard core. 0 = a hard wall.
+   */
+  addWall(points, { height = 1.0, thickness = 0.6, style = 'concrete', fence = false, friction = 0.35, cushion = 0 } = {}) {
     const list = [];
     for (let i = 0; i < points.length - 1; i++) {
       const [ax, az] = points[i], [bx, bz] = points[i + 1];
       const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
       if (len < 1e-3) continue;
       const base = Math.min(this.heightAt(ax, az, false), this.heightAt(bx, bz, false));
-      const w = { ax, az, bx, bz, dx, dz, len, base, top: base + height, height, t: thickness, style, fence, friction, id: this.walls.length };
+      const w = { ax, az, bx, bz, dx, dz, len, base, top: base + height, height, t: thickness, style, fence, friction, cushion, id: this.walls.length };
       this.walls.push(w); list.push(w);
       // insert into the spatial grid
       const C = 10, pad = thickness + 0.5;

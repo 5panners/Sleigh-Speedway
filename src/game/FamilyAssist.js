@@ -147,7 +147,7 @@ export class FamilyAssist {
     this.onJump = jump > 0.5;
     if (L.auto) { throttle = human.brake > 0.1 ? 0 : bot.throttle; brake = Math.max(bot.brake, human.brake); }
     v.setInput({ steer: this.steerOut, throttle, brake, handbrake: L.lane ? 0 : human.handbrake, clutch: 0, hold: false });
-    this._antiSpin(dt);
+    if (!v.drifting) this._antiSpin(dt);                // a drift is a slide on purpose (src/game/DriftBoost.js)
     return rescued ? 'rescue' : null;
   }
 
@@ -172,6 +172,9 @@ export class FamilyAssist {
     const want = airborne ? 3 * beta : 3 * over, now = -body.angularVelocity.y;
     body.angularVelocity.y = -(now + (want - now) * Math.min(1, 6 * dt));
   }
+
+  /** a point on the racing line `ahead` metres in front of the kart (where Jingle aims a drift), or null */
+  aimPoint(ahead = 10) { const b = this.brain; if (!b) return null; const p = b.line[(b.idx + Math.round(ahead / b.step)) % b.M]; return p; }
 
   /** hand the kart back to the player's own steering mode (Frost/Holly, or the assist turned off) */
   release(directSteer) { this.vehicle.directSteer = directSteer; }

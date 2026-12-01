@@ -24,6 +24,7 @@ const SNOW = [0.9, 0.93, 0.97];
 export const TUNNEL = { from: 52, to: 70, inset: 1.8, wall: 0.8, funnel: 16 };
 export const BANK = 3.6;        // the snow banks stand this far outside the road edge
 const SNOWBANK_FRICTION = 0.08; // slippery: a kart that meets a bank slides along it instead of being rubbed to a stop
+const SNOWBANK_CUSHION = 0.4;   // the outer 40 cm of each face is soft snow: karts sink in and are eased back out
 export const BANNER_POSTS = -24; // lap distance of the CANDY CANE LANE banner (posts in the bank line), well before the start gantry
 
 export default {
@@ -65,7 +66,7 @@ export default {
     const T = world.track, M = T.length;
     for (const side of [-1, 1]) {
       let run = [];
-      const flush = () => { if (run.length > 2) world.addWall(run, { height: 0.75, thickness: 1.0, style: 'snowbank', friction: SNOWBANK_FRICTION }); run = []; };
+      const flush = () => { if (run.length > 2) world.addWall(run, { height: 0.75, thickness: 1.0, style: 'snowbank', friction: SNOWBANK_FRICTION, cushion: SNOWBANK_CUSHION }); run = []; };
       for (let i = 0; i < M; i += 2) {
         const s = T[i], hw = s.w / 2;
         let off = hw + BANK;
@@ -90,7 +91,7 @@ export default {
       world.addWall(pts, { height: H, thickness: TUNNEL.wall, style: 'building' });
       for (const [dOut, dIn] of [[TUNNEL.from - TUNNEL.funnel, TUNNEL.from], [TUNNEL.to + TUNNEL.funnel, TUNNEL.to]]) {
         const f = []; for (let k = 0; k <= 6; k++) { const u = k / 6, e = u * u * (3 - 2 * u), d = dOut + (dIn - dOut) * u; f.push(at(d, sd * (hwAt(d) + BANK + (wallLat(d) - hwAt(d) - BANK) * e))); }
-        world.addWall(f, { height: 0.75, thickness: 1.0, style: 'snowbank', friction: SNOWBANK_FRICTION });
+        world.addWall(f, { height: 0.75, thickness: 1.0, style: 'snowbank', friction: SNOWBANK_FRICTION, cushion: SNOWBANK_CUSHION });
       }
       // the start banner's candy-cane posts
       const [px, pz] = at(BANNER_POSTS, sd * (hwAt(BANNER_POSTS) + BANK));

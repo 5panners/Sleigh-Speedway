@@ -8,7 +8,7 @@ const G = 9.81;
 const UP = new Vec3(0, 1, 0), FWD = new Vec3(0, 0, 1), RIGHT = new Vec3(-1, 0, 0);
 const _v = new Vec3(), _v2 = new Vec3(), _p = new Vec3(), _f = new Vec3(), _q = new Quat();
 const _up = new Vec3(), _fwd = new Vec3(), _right = new Vec3(), _down = new Vec3();
-const _long = new Vec3(), _lat = new Vec3(), _wf = new Vec3(), _app = new Vec3(), _wn = new Vec3();
+const _long = new Vec3(), _lat = new Vec3(), _wf = new Vec3(), _app = new Vec3(), _wn = new Vec3(), _sp = new Vec3();
 
 /**
  * Generic 4-wheeled vehicle. Fully data driven by a config object
@@ -362,6 +362,7 @@ export class Vehicle {
     w.tilt = w.side * camber + _up.dot(_lat);
 
     tire.update(dt, w.Fz, vx, vy, w.omega * w.radius, w.surface, w.tilt);
+    if (w.latGrip !== undefined && w.latGrip !== 1) tire.fy *= w.latGrip;     // a game layer may loosen a tyre's sideways grip (a drift)
 
     // longitudinal force applied at anti-squat/dive height, lateral at roll-centre height
     const cfgS = this.config.suspension;
@@ -542,16 +543,35 @@ export class Vehicle {
     }
     if (!walls.length) return;
     const n = this._wallN, WP = world.constructor.wallPenetration;
-    let best = null;
+    let best = null, softHit = null;
     for (const lp of this.wallPoints) {
       body.localToWorld(lp, _p);
       for (const w of walls) {
-        const pen = WP(w, _p.x, _p.y, _p.z, n);
+        let pen = WP(w, _p.x, _p.y, _p.z, n);
         if (pen <= 0) continue;
         const N = _wn.set(n.nx, 0, n.nz);
         body.pointVelocity(_p, _v);
-        const vn = _v.dot(N);
+        let vn = _v.dot(N);
         let jn = 0;
+        if (w.cushion > 0) {
+          // a soft face (snow): a spring and damper push the car back out through its centre of mass, so a car that runs
+          // into it sinks in and is eased out without being bounced or spun; friction is the wall's own (slippery for
+          // snow). Turning the car to run along the bank is done once per step after this loop (see `soft` below).
+          const soft = Math.min(pen, w.cushion), m = this.config.body.mass;
+          const vnc = body.velocity.dot(N);                                  // the centre of mass's speed into the bank
+          const F = Math.max(0, SOFT.k * m * soft - (vnc < 0 ? SOFT.cIn : SOFT.cOut) * m * vnc);   // damped both ways, never pulling
+          const js = F * dt / this.wallPoints.length * SOFT.points;
+          body.velocity.addScaled(N, js * body.invMass);
+          _v2.copy(body.velocity).addScaled(N, -body.velocity.dot(N)); _v2.y = 0;
+          const vts = _v2.length();
+          if (vts > 1e-4) body.velocity.addScaled(_v2, -Math.min(vts, w.friction * js * body.invMass) / vts);
+          if (!softHit || soft > softHit.depth) softHit = { nx: n.nx, nz: n.nz, depth: soft };
+          vn = vnc;
+          if (!best || -vn * 0.3 > best.impact) best = { x: _p.x, y: _p.y, z: _p.z, nx: n.nx, nz: n.nz, scrape: vts * 0.3, impact: Math.max(0, -vn) * 0.3, snow: true, depth: soft };
+          pen -= w.cushion;                                  // only what gets through the cushion meets the hard core
+          if (pen <= 0) continue;
+          body.pointVelocity(_p, _v); vn = _v.dot(N);
+        }
         if (vn < 0) {
           const e = vn < -4 ? 0.25 : 0.05;
           jn = (-(1 + e) * vn) / body.invMassAlong(_p, N);
@@ -570,6 +590,20 @@ export class Vehicle {
         if (!best || impact + vt * 0.1 > best.impact + best.scrape * 0.1) best = { x: _p.x, y: _p.y, z: _p.z, nx: n.nx, nz: n.nz, scrape: vt, impact };
       }
     }
+    if (softHit) {
+      // a snow bank turns a car that's nosing into it to run along it, in the direction it's travelling (like a bumper)
+      const N = _wn.set(softHit.nx, 0, softHit.nz), vel = body.velocity;
+      body.localDir(FWD, _v); _v.y = 0;
+      const into = _v.dot(N) < 0.02;                                         // nose pointing into the bank (or along it)
+      _v2.copy(vel).addScaled(N, -vel.dot(N)); _v2.y = 0;
+      const vt = _v2.length();
+      if (into && vt > 1.5) {
+        _v2.scale(1 / vt);
+        const e = Math.atan2(_v.x * _v2.z - _v.z * _v2.x, _v.x * _v2.x + _v.z * _v2.z);   // + = the bank's direction is right of the nose
+        const want = clamp(SOFT.align * e, -SOFT.maxYaw, SOFT.maxYaw), now = -body.angularVelocity.y;
+        body.angularVelocity.y = -(now + (want - now) * Math.min(1, 30 * dt * Math.min(1, softHit.depth / 0.03)));
+      }
+    }
     if (best) {
       this.wallContact = best;
       this._wallImpact = Math.max(this._wallImpact || 0, Math.min(1, best.impact / 8));
@@ -578,3 +612,7 @@ export class Vehicle {
 }
 
 const DEFAULT_SURF = { friction: 1, peakSlipScale: 1, falloff: 0, rollingDrag: 0 };
+// Soft wall faces (snow banks), per kg of car: spring (N/m), damper while sinking in (cIn) and coming back out (cOut)
+// (N·s/m); the push never pulls. Tuned with tools/snowbank-test.js: against the same bank made hard, the peak jolt drops
+// from 8-425 g to 2-54 g, glancing hits keep 90-95% of their speed and nothing reaches the hard core, even head-on.
+export const SOFT = { k: 45, cIn: 10, cOut: 10, points: 16, align: 20, maxYaw: 8 };   // points: how many contact points' worth of spring one face gives; align / maxYaw: how fast it turns the car to run along it (1/s per radian, rad/s)

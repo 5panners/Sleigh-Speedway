@@ -54,6 +54,29 @@ export class VehicleAudio {
     const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true; s.start(0, Math.random() * 1.8); return s;
   }
 
+  /** drift boost: a short sleigh-bell chime as the sparks charge (tier 1 blue, tier 2 gold: higher and brighter) */
+  chime(tier = 1) {
+    if (!this.ctx || this.paused) return;
+    const ctx = this.ctx, t = ctx.currentTime, out = ctx.createGain(); out.connect(this.carBus);
+    out.gain.value = 0.18 * (this.settings.impacts ?? 1);
+    const base = tier > 1 ? 1568 : 1175;                                                // G6 / D6, then the fifth above
+    [[base, 0], [base * 1.5, 0.07]].forEach(([f, at]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(1, t + at + 0.005); g.gain.exponentialRampToValueAtTime(0.001, t + at + 0.45);
+      o.connect(g).connect(out); o.start(t + at); o.stop(t + at + 0.5);
+    });
+  }
+
+  /** drift boost: a rising whoosh of filtered noise (longer for a gold boost) */
+  whoosh(tier = 1) {
+    if (!this.ctx || this.paused) return;
+    const ctx = this.ctx, t = ctx.currentTime, len = tier > 1 ? 1.0 : 0.6;
+    const src = this.noise(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(2400, t + len * 0.7);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.25 * (this.settings.impacts ?? 1), t + 0.06); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    src.connect(f).connect(g).connect(this.carBus); src.stop(t + len + 0.05);
+  }
+
   // ---- the player's car (the API main.js already uses)
   get scrape() { return this.player?.scrape || 0; }
   set scrape(v) { if (this.player) this.player.scrape = v; }

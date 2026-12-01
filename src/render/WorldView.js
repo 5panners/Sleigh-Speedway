@@ -60,7 +60,9 @@ export class WorldView {
     if (!walls.length) return;
     const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, 0.5, 0);
     const N = walls.length;
-    const solid = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ map: this.detail }), N * 2);   // snow banks take two (a body and a rounded cap)
+    const solid = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ map: this.detail }), N);
+    // snow banks: their own plain white (the walls' grey noise texture makes them read as sand), two boxes each (a body and a cap)
+    const snowBanks = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xf4f8fc }), N * 2);
     const rails = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xd4d9de, metalness: 0.7, roughness: 0.35 }), N * 2);
     const posts = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0x6d737a }), N);
     const marks = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xff7a1a }), N);
@@ -68,8 +70,8 @@ export class WorldView {
     const fence = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ map: fenceTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, alphaTest: 0.05 }), N);
     const fposts = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0x80878e }), N);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    const red = new THREE.Color(0xc62828), white = new THREE.Color(0xeeeeee), grey = new THREE.Color(0xa8a8a8), black = new THREE.Color(0x1d1f22), snow = new THREE.Color(0xf4f8fc);
-    let run = 0, ns = 0, nr = 0, np = 0, nm = 0, nf = 0, nfp = 0;
+    const red = new THREE.Color(0xc62828), white = new THREE.Color(0xeeeeee), grey = new THREE.Color(0xa8a8a8), black = new THREE.Color(0x1d1f22);
+    let run = 0, ns = 0, nr = 0, np = 0, nm = 0, nf = 0, nfp = 0, nsb = 0;
     const put = (mesh, idx, y, sx, sy, sz, w, off = 0) => {
       pos.set((w.ax + w.bx) / 2 + (w.dz / w.len) * off, y, (w.az + w.bz) / 2 - (w.dx / w.len) * off);
       q.setFromAxisAngle(up, Math.atan2(w.dx, w.dz)); sc.set(sx, sy, sz); m4.compose(pos, q, sc); mesh.setMatrixAt(idx, m4);
@@ -84,8 +86,8 @@ export class WorldView {
       } else {
         const sink = 0.4;
         if (w.style === 'snowbank') {                                     // a low white bank: a wide body and a narrower cap, so it reads as a mound
-          put(solid, ns, w.base - sink, w.t * 1.25, w.height * 0.7 + sink, w.len + 0.3, w); solid.setColorAt(ns++, snow);
-          put(solid, ns, w.base, w.t * 0.75, w.height, w.len + 0.3, w); solid.setColorAt(ns++, snow);
+          put(snowBanks, nsb++, w.base - sink, w.t * 1.25, w.height * 0.7 + sink, w.len + 0.3, w);
+          put(snowBanks, nsb++, w.base, w.t * 0.75, w.height, w.len + 0.3, w);
           continue;
         }
         put(solid, ns, w.base - sink, w.t, w.height + sink, w.len + 0.04, w);
@@ -97,11 +99,11 @@ export class WorldView {
         if (Math.floor(run / 6) !== Math.floor((run - w.len) / 6)) put(fposts, nfp++, w.top - 0.2, 0.08, (w.style === 'pitwall' ? 3 : 3.4) + 0.2, 0.08, w);
       }
     }
-    solid.count = ns; rails.count = nr; posts.count = np; marks.count = nm; fence.count = nf; fposts.count = nfp;
-    for (const m of [solid, rails, posts, marks, fposts]) { m.castShadow = true; m.receiveShadow = true; m.instanceMatrix.needsUpdate = true; }
+    solid.count = ns; rails.count = nr; posts.count = np; marks.count = nm; fence.count = nf; fposts.count = nfp; snowBanks.count = nsb;
+    for (const m of [solid, rails, posts, marks, fposts, snowBanks]) { m.castShadow = true; m.receiveShadow = true; m.instanceMatrix.needsUpdate = true; }
     if (solid.instanceColor) solid.instanceColor.needsUpdate = true;
     fence.instanceMatrix.needsUpdate = true;
-    this.scene.add(solid, rails, posts, marks, fence, fposts);
+    this.scene.add(solid, rails, posts, marks, fence, fposts, snowBanks);
   }
 
   _sky() {

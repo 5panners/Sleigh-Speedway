@@ -7,6 +7,7 @@ import { BOT_SKILLS } from './game/BotDriver.js';
 import { StartLights } from './game/RaceStart.js';
 import { Race } from './game/Race.js';
 import { FamilyAssist, HELPER_LEVELS, loadHelperLevel, saveHelperLevel } from './game/FamilyAssist.js';
+import { DriftBoost, DRIFT, aimStick } from './game/DriftBoost.js';
 import { Menu } from './ui/Menu.js';
 import { Vehicle } from './physics/Vehicle.js';
 import { Vec3 } from './physics/math.js';
@@ -138,7 +139,9 @@ class App {
 
   /** Family Assist for the player's kart (a circuit is needed: the help follows its racing line) */
   makeAssist() {
+    this.drift?.reset();
     this.assist = this.world.track ? new FamilyAssist(this.world, this.vehicle, this.helperLevel, { mapId: this.mapId }) : null;
+    this.drift = new DriftBoost(this.vehicle);                // the drift boost (Space / A while steering at speed)
     this.applySteeringMode();
   }
 
@@ -235,6 +238,7 @@ class App {
     this.vehicle.reset(new Vec3(x, h + cfg.body.cgHeight + 0.25, z), yaw);
     this.lapTimer?.reset();
     this.assist?.relocate();
+    this.drift?.reset();
     this.effects.last = [null, null, null, null];
     this.rig.snap = true;
   }
@@ -356,19 +360,33 @@ class App {
       const assist = this.assist?.active ? this.assist : null, wheelMode = this.input.data.global.steeringMode === 'wheel';
       const others = assist && this.race ? this.race.others.filter((b) => !b.remote || b.seen).map((b) => b.vehicle) : [];
       let rescued = false;
+      // drift boost: Sparkle has none, Jingle's is one-tap (it lasts while you steer, aimed at the racing line with you)
+      const lvl = HELPER_LEVELS[this.helperLevel].id, drift = this.drift;
+      const driftOn = !held && !hold && lvl !== 'sparkle', sticky = lvl === 'jingle', driftBtn = human.handbrake > 0.5;
 
       this.acc += dt * (this.slowmo ? 0.25 : 1);
       let n = 0;
       const race = this.race;
       let bump = 0;
       while (this.acc >= DT && n < MAX_STEPS_PER_FRAME) {
-        if (assist && assist.step(DT, human, others, held, wheelMode) === 'rescue') rescued = true;
+        if (assist && assist.step(DT, human, others, held, wheelMode) === 'rescue') { rescued = true; drift.reset(); }
+        if (drift) {
+          let arcSteer = human.steer;
+          if (sticky && drift.drifting && assist) { const p = assist.aimPoint(10); if (p) arcSteer = 0.6 * aimStick(v, p.x, p.z, drift.dir) + 0.4 * human.steer; }
+          drift.step(DT, { button: driftBtn, steer: human.steer, arcSteer, sticky, enabled: driftOn });
+          if (drift.drifting || (driftBtn && v.speed > DRIFT.minSpeed * 0.5)) v.input.handbrake = 0;   // at speed the button is the drift, not the handbrake
+        }
         v.step(DT);
         if (race) bump = Math.max(bump, race.step(DT));
         if (held) { v.body.velocity.x = 0; v.body.velocity.z = 0; v.body.angularVelocity.y = 0; }
         this.acc -= DT; n++;
       }
       if (rescued) { this.hud.showToast('Rescue Reindeer! Back on the track', 1500); this.rig.snap = true; this.hud.drift.combo = 0; }
+      for (const e of drift?.events || []) {
+        if (e === 'tier1' || e === 'tier2') this.audio.chime?.(e === 'tier2' ? 2 : 1);
+        else if (e === 'boost') { this.audio.whoosh?.(drift.boostTier); this.hud.showToast(drift.boostTier > 1 ? 'Super boost!' : 'Boost!', 700); }
+      }
+      if (drift) drift.events.length = 0;
       // falling off the track (a canal, a canyon): a car in the water is slowed right down, then lifted back onto the road before the jump
       const map = this.world.map, wp = v.body.position;
       const water = map.waterLevel !== undefined && wp.y < map.waterLevel - 0.1 && Math.abs(wp.x - map.canalX) < 7;
@@ -416,6 +434,7 @@ class App {
     const wc = v.wallContact; // read before effects consume it
     if (!paused) {
       this.effects.update(dt * (this.slowmo ? 0.25 : 1), v);
+      this.effects.drift(dt, v, this.drift);
       const cars = this._exCars || (this._exCars = []); cars.length = 0;
       cars.push({ view: this.carView, vehicle: v });
       if (this.race) for (const b of this.race.others) cars.push({ view: b.view, vehicle: b.vehicle });
